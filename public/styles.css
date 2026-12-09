@@ -261,3 +261,12 @@ details summary { cursor: pointer; color: var(--blue); font-size: 13px; margin-t
 .flt select { height: 30px; border: 1px solid var(--border); border-radius: 4px; padding: 0 6px; font: inherit; font-size: 13px; background: #fff; max-width: 220px; }
 .fld { min-width: 0; }
 .fld input, .fld select { width: 100%; box-sizing: border-box; }
+
+/* stale-comment guard */
+.stale-warn { margin-top: 10px; border: 1px solid #f5cd9b; background: #fff7ec; border-radius: 6px; padding: 10px 12px; font-size: 13px; color: #5b2e00; }
+.stale-title { font-weight: 700; margin-bottom: 4px; }
+.stale-warn ul { margin: 6px 0; padding-left: 18px; }
+.stale-warn code, .stale-banner code { font-family: var(--mono); font-size: 12px; background: #091e420f; padding: 0 4px; border-radius: 3px; }
+.stale-actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.stale-actions .btn { text-decoration: none; }
+.stale-banner { margin-bottom: 14px; font-size: 13px; }

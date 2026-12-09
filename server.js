@@ -341,6 +341,83 @@ function diffRows(text) {
 
 const samePath = (a, b) => a && b && (a === b || a.endsWith('/' + b) || b.endsWith('/' + a));
 
+/**
+ * Is a finding / comment about `path:line` (as of commit `baseSha`) still current at the MR's latest commit?
+ * status: 'fresh'   – no newer commits, or they didn't touch this file
+ *         'moved'   – newer commits changed the file, but not these lines (newLine = where the line is now)
+ *         'changed' – newer commits changed these lines (likely already addressed)
+ *         'unknown' – couldn't compare (e.g. force-push); codeFound tells whether the quoted code still exists
+ */
+async function checkStale(mr, { path: file, line, lineEnd, code, baseSha }) {
+  const live = await gl.mr(mr.projectId, mr.iid);
+  const head = live.sha;
+  const short = (s) => String(s || '').slice(0, 8);
+  const out = { headSha: head, baseSha, status: 'fresh', newLine: line || null, commits: [], codeFound: null, message: '' };
+  if (!baseSha || !file || !line || baseSha === head) return out;
+
+  const start = Number(line), end = Number(lineEnd || line);
+  let fileDiff = null;
+  try {
+    const c = await gl.compare(mr.projectId, baseSha, head);
+    out.commits = (c.commits || []).map((x) => ({ id: x.short_id, title: x.title, author: x.author_name, at: x.created_at })).reverse();
+    fileDiff = (c.diffs || []).find((d) => samePath(d.old_path, file) || samePath(d.new_path, file)) || null;
+    if (!fileDiff) {
+      out.message = `${out.commits.length} newer commit(s), but none of them touch ${file}.`;
+      return out;
+    }
+    // which old lines were removed/replaced, and where new lines were inserted
+    const rows = [];
+    let o = 0, n = 0;
+    for (const l of String(fileDiff.diff || '').split('\n')) {
+      const m = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(l);
+      if (m) { o = +m[1]; n = +m[2]; continue; }
+      if (l.startsWith('+')) rows.push({ t: 'add', o, n: n++ });
+      else if (l.startsWith('-')) rows.push({ t: 'del', o: o++, n });
+      else if (!l.startsWith('\\') && l !== '') rows.push({ t: 'ctx', o: o++, n: n++ });
+    }
+    const touched = rows.some((r) => (r.t === 'del' && r.o >= start - 1 && r.o <= end + 1) || (r.t === 'add' && r.o >= start && r.o <= end + 1));
+    // where does the line sit now?
+    let delta = 0;
+    for (const r of rows) {
+      if (r.o >= start) break;
+      if (r.t === 'add') delta++;
+      else if (r.t === 'del') delta--;
+    }
+    out.newLine = start + delta;
+    out.status = touched ? 'changed' : out.newLine !== start ? 'moved' : 'fresh';
+  } catch (e) {
+    out.status = 'unknown';
+    out.message = `Couldn't compare ${short(baseSha)} with ${short(head)} (${e.message}).`;
+  }
+
+  // does the quoted code still exist at the latest commit?
+  const probe = String(code || '').split('\n').map((s) => s.trim()).find((s) => s.length >= 6);
+  if (probe) {
+    try {
+      const text = await gl.rawFile(mr.projectId, (fileDiff && fileDiff.new_path) || file, head);
+      const lines = text.split('\n');
+      const hits = lines.map((l, i) => (l.includes(probe) ? i + 1 : 0)).filter(Boolean);
+      out.codeFound = hits.length > 0;
+      if (hits.length) out.newLine = hits.reduce((a, b) => (Math.abs(b - (out.newLine || start)) < Math.abs(a - (out.newLine || start)) ? b : a));
+    } catch (e) {
+      out.codeFound = e.status === 404 ? false : null; // 404: the file itself is gone
+    }
+  }
+
+  const n = out.commits.length;
+  if (out.status === 'changed') {
+    out.message = `${n} newer commit${n === 1 ? '' : 's'} changed ${file} around line ${start}` + (out.codeFound === false ? ', and the quoted code is no longer there. It was probably already fixed.' : '. Check it is still an issue before commenting.');
+  } else if (out.status === 'unknown' && out.codeFound === false) {
+    out.message += ' The quoted code is no longer in the file; it was probably already fixed.';
+  } else if (out.codeFound === false) {
+    out.status = 'changed';
+    out.message = `The quoted code is no longer in ${file} at the latest commit. It was probably already fixed.`;
+  } else if (out.status === 'moved') {
+    out.message = `Newer commits moved this code from line ${start} to line ${out.newLine}; the comment will go on line ${out.newLine}.`;
+  }
+  return out;
+}
+
 /** Post a comment: a reply, a comment on a diff line (like GitLab), or a general MR comment. */
 async function postComment(mr, { body, path: file, newLine, oldLine, altLine, discussionId }) {
   const noteUrl = (d) => `${mr.webUrl}#note_${(d.notes ? d.notes[d.notes.length - 1] : d).id}`;
@@ -349,10 +426,8 @@ async function postComment(mr, { body, path: file, newLine, oldLine, altLine, di
     return { ok: true, url: noteUrl(note), placed: 'reply' };
   }
   if (file && (newLine || oldLine)) {
-    const [live, diffs] = await Promise.all([
-      gl.mr(mr.projectId, mr.iid),
-      cached(`diffs:${mr.key}:${mr.sha}`, 10 * 60_000, () => gl.diffs(mr.projectId, mr.iid)),
-    ]);
+    const live = await gl.mr(mr.projectId, mr.iid);
+    const diffs = await cached(`diffs:${mr.key}:${live.sha}`, 10 * 60_000, () => gl.diffs(mr.projectId, mr.iid));
     const d = diffs.find((x) => samePath(x.new_path, file) || samePath(x.old_path, file));
     const rows = d ? diffRows(d.diff) : [];
     const row = newLine
@@ -520,6 +595,7 @@ async function api(req, res, url) {
           state: live.state,
           changesCount: live.changes_count,
           mergeStatus: live.detailed_merge_status,
+          sha: live.sha,
         },
         tickets,
         review: S.reviews[key] || null,
@@ -546,6 +622,14 @@ async function api(req, res, url) {
       reviewer.enqueue(key, { force: true });
       summarizer.enqueue(key, { force: true });
       return send(res, 200, { ok: true });
+    }
+    if (req.method === 'POST' && action === 'check') {
+      // Before posting: has this code changed in commits pushed after the review (or after the diff you looked at)?
+      try {
+        return send(res, 200, await checkStale(mr, await readBody(req)));
+      } catch (e) {
+        return send(res, 502, { error: e.message });
+      }
     }
     if (req.method === 'POST' && action === 'comment') {
       const body = await readBody(req);

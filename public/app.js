@@ -631,11 +631,23 @@ function reviewStatusText(r) {
   return `<span class="muted">${ago(r.finishedAt)} · ${esc((r.sha || '').slice(0, 8))}${skill}${cost}</span>`;
 }
 
+// The AI review was made on an older commit than the MR's current head
+function outdatedBanner() {
+  const rec = reviewRec();
+  const head = detail?.live?.sha;
+  if (!rec?.sha || !head || rec.sha === head) return '';
+  const running = ['queued', 'running', 'interrupted'].includes(detail.review?.status);
+  return `<div class="callout orange stale-banner"><div class="label">⚠ New commits since this AI review</div>
+    The review was made on <code>${esc(rec.sha.slice(0, 8))}</code>; the MR is now at <code>${esc(head.slice(0, 8))}</code>. Some findings may already be fixed.
+    Before anything is posted to GitLab, the app checks whether the newer commits changed that code.
+    ${running ? '<b>A new review is already running.</b>' : '<a href="#" data-act="rerun">Re-run AI review</a> to review the latest code.'}</div>`;
+}
+
 function renderTab() {
   document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === activeTab));
   const el = $('#tabBody');
-  if (activeTab === 'overview') el.innerHTML = overviewHtml();
-  else if (activeTab === 'review') el.innerHTML = reviewHtml();
+  if (activeTab === 'overview') el.innerHTML = outdatedBanner() + overviewHtml();
+  else if (activeTab === 'review') el.innerHTML = outdatedBanner() + reviewHtml();
   else if (activeTab === 'changes' || activeTab === 'discussion') {
     if (!changes) {
       el.innerHTML = '<div style="padding:30px;text-align:center"><span class="spinner"></span> Loading from GitLab…</div>';
@@ -644,9 +656,33 @@ function renderTab() {
         .catch((e) => (el.innerHTML = `<div class="callout red">${esc(e.message)}</div>`));
       return;
     }
-    el.innerHTML = activeTab === 'changes' ? changesHtml() : discussionHtml();
+    el.innerHTML = activeTab === 'changes' ? outdatedBanner() + changesHtml() : discussionHtml();
   }
 }
+
+// ---- stale check before posting
+async function checkBeforePost(target, code) {
+  if (!target?.path || !target.newLine || !target.baseSha) return null;
+  try {
+    return await api(`/api/mr/${openKey}/check`, { method: 'POST', body: JSON.stringify({ path: target.path, line: target.newLine, lineEnd: target.lineEnd || target.newLine, code: code || '', baseSha: target.baseSha }) });
+  } catch {
+    return null; // couldn't check: don't block posting
+  }
+}
+
+function staleWarningHtml(chk, postAttr) {
+  const commits = (chk.commits || []).slice(-5);
+  return `<div class="stale-warn">
+    <div class="stale-title">⚠ ${chk.codeFound === false ? 'This looks already fixed' : 'This code changed after the review'}</div>
+    <div>${esc(chk.message)}</div>
+    ${commits.length ? `<ul>${commits.map((c) => `<li><code>${esc(c.id)}</code> ${esc(c.title)} <span class="muted">· ${esc(c.author || '')} · ${ago(c.at)}</span></li>`).join('')}</ul>` : ''}
+    <div class="stale-actions"><a class="btn sm" href="#" data-act="rerun">Re-run AI review</a>
+      <button class="btn sm subtle" ${postAttr}>Post anyway</button>
+      <button class="btn sm subtle" data-stale-cancel>Cancel</button></div>
+  </div>`;
+}
+
+const pendingPost = {}; // finding index -> target confirmed by "Post anyway"
 
 function aiStatusBlock() {
   const r = detail.review;
@@ -799,8 +835,20 @@ function openEditor(slot, target, label, onPosted) {
     const text = ta.value.trim();
     if (!text) return ta.focus();
     const btn = ed.querySelector('[data-esubmit]');
-    btn.disabled = true; btn.textContent = 'Posting…';
+    btn.disabled = true;
     ed.querySelector('.gl-error').textContent = '';
+    if (!ed.dataset.confirmed) {
+      btn.textContent = 'Checking latest commits…';
+      const chk = await checkBeforePost(target, '');
+      if (chk?.newLine && chk.status !== 'changed') target = { ...target, newLine: chk.newLine, altLine: null };
+      if (chk?.status === 'changed') {
+        ed.querySelector('.stale-warn')?.remove();
+        ed.insertAdjacentHTML('afterbegin', staleWarningHtml(chk, 'data-editor-anyway'));
+        btn.disabled = false; btn.textContent = 'Comment';
+        return;
+      }
+    }
+    btn.textContent = 'Posting…';
     try {
       const r = await postToGitLab(target, text);
       slot.innerHTML = `<div class="posted" style="padding:6px 0">✓ Posted on GitLab${r.placed === 'general' ? ' (as a general comment — that line isn’t in the diff)' : ''} · <a href="${esc(r.url)}" target="_blank">View</a></div>`;
@@ -987,14 +1035,39 @@ function gotoFinding(i) {
 
 document.addEventListener('click', async (e) => {
   // ---- GitLab commenting
+  if (e.target.closest('[data-stale-cancel]')) { e.preventDefault(); e.target.closest('.stale-warn').remove(); return; }
+  const anyway = e.target.closest('[data-editor-anyway]');
+  if (anyway) {
+    const ed = anyway.closest('.gl-editor');
+    ed.dataset.confirmed = '1';
+    anyway.closest('.stale-warn').remove();
+    return ed._submit();
+  }
   const postBtn = e.target.closest('[data-post]');
   if (postBtn) {
     const idx = +postBtn.dataset.post;
     const f = findings()[idx];
-    postBtn.disabled = true; postBtn.textContent = 'Posting…';
+    const forced = postBtn.hasAttribute('data-post-anyway');
+    let target = forced && pendingPost[idx] ? pendingPost[idx] : { ...findingTarget(f), lineEnd: f.line_end || f.line, baseSha: reviewRec()?.sha };
+    postBtn.disabled = true; postBtn.textContent = forced ? 'Posting…' : 'Checking latest commits…';
+    if (!forced) {
+      const chk = await checkBeforePost(target, f.code);
+      if (chk && chk.newLine) target = { ...target, newLine: chk.newLine, altLine: null };
+      if (chk && (chk.status === 'changed' || chk.codeFound === false)) {
+        pendingPost[idx] = chk.codeFound === false ? { path: target.path, newLine: null } : target; // gone → post as a general comment
+        const actions = postBtn.closest('.note-actions');
+        actions.insertAdjacentHTML('afterend', staleWarningHtml(chk, `data-post="${idx}" data-post-anyway`));
+        postBtn.disabled = false; postBtn.textContent = 'Comment this on GitLab';
+        return;
+      }
+      if (chk?.status === 'moved') toast('Line moved', chk.message, 6000);
+    }
+    postBtn.textContent = 'Posting…';
     try {
-      const r = await postToGitLab(findingTarget(f), findingToMarkdown(f));
+      const r = await postToGitLab(target, findingToMarkdown(f));
       await markPosted(idx, r);
+      delete pendingPost[idx];
+      document.querySelectorAll('.stale-warn').forEach((w) => w.querySelector(`[data-post="${idx}"]`) && w.remove());
       if (activeTab === 'changes') renderTab();
       else document.querySelectorAll(`.note-actions[data-idx="${idx}"]`).forEach((el) => (el.outerHTML = findingActions(idx).replace(/<div class="editor-slot"><\/div>$/, '')));
     } catch (err) {
@@ -1009,6 +1082,7 @@ document.addEventListener('click', async (e) => {
     const f = findings()[idx];
     const t = findingTarget(f);
     const slot = writeBtn.closest('.note-actions').nextElementSibling;
+    t.baseSha = reviewRec()?.sha; t.lineEnd = f.line_end || f.line;
     return openEditor(slot, t, t.path ? `on ${t.path}${t.newLine ? ':' + t.newLine : ''}` : 'on the merge request', () => activeTab === 'changes' && setTimeout(renderTab, 1200));
   }
   const lineBtnEl = e.target.closest('[data-line-path]');
@@ -1022,7 +1096,7 @@ document.addEventListener('click', async (e) => {
       tr.after(row);
     }
     const { linePath, new: n, old: o } = lineBtnEl.dataset;
-    const target = { path: linePath, newLine: n ? +n : null, oldLine: n ? null : o ? +o : null };
+    const target = { path: linePath, newLine: n ? +n : null, oldLine: n ? null : o ? +o : null, baseSha: changes?.headSha || detail.live?.sha || detail.mr.sha };
     return openEditor(row.querySelector('.editor-slot'), target, `on ${linePath}:${n || o}`, () => setTimeout(renderTab, 1200));
   }
   const replyBtn = e.target.closest('[data-reply]');
