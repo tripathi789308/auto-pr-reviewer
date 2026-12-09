@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Auto PR Reviewer</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%230C66E4'/><path d='M9 16l5 5 9-10' stroke='white' stroke-width='3.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>" />
+  <link rel="stylesheet" href="/styles.css" />
+  <script src="/vendor/marked.min.js"></script>
+  <script src="/vendor/purify.min.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo">✓</span>
+      <span>Auto PR Reviewer</span>
+    </div>
+    <div class="search"><input id="search" placeholder="Search MRs, tickets, repos…" /></div>
+    <div class="topbar-right">
+      <span id="syncInfo" class="muted"></span>
+      <button id="connBtn" class="btn subtle" title="Tokens and Claude Code">⚙ Setup</button>
+      <button id="notifyBtn" class="btn subtle" title="Browser notifications">🔔 Notifications</button>
+      <button id="syncBtn" class="btn">⟳ Sync</button>
+      <img id="meAvatar" class="avatar" alt="" />
+    </div>
+  </header>
+
+  <div id="banner" class="banner hidden"></div>
+
+  <section id="connect" class="connect hidden">
+    <div class="connect-card">
+      <div class="logo big">✓</div>
+      <h1>Set up Auto PR Reviewer</h1>
+      <p class="muted-lg">Add your own GitLab and Jira tokens. They're saved only on this computer, and each one is health-checked before it's saved.</p>
+      <div id="setupBody"><div style="padding:30px;text-align:center"><span class="spinner"></span></div></div>
+      <div class="connect-foot">
+        <button class="btn subtle" id="healthBtn">⟳ Run health check</button>
+        <span class="muted" id="connHint"></span>
+        <button class="btn" id="connDone">Go to board →</button>
+      </div>
+    </div>
+  </section>
+
+  <main id="main">
+    <div class="board-head">
+      <h1>Code reviews</h1>
+      <div class="filters">
+        <label class="flt">Author <select id="fAuthor"><option value="">Everyone</option></select></label>
+        <label class="flt">Repo <select id="fRepo"><option value="">All repos</option></select></label>
+        <a href="#" id="fClear" class="hidden">Clear filters</a>
+        <label><input type="checkbox" id="hideDrafts" /> Hide drafts</label>
+      </div>
+    </div>
+    <div class="stats" id="stats"></div>
+    <div class="board" id="board"></div>
+  </main>
+
+  <div id="modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card" id="modalCard"></div>
+  </div>
+
+  <div id="toasts"></div>
+  <script src="/db.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

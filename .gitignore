@@ -1,0 +1,9 @@
+# private: tokens, settings and review data (the app keeps them in ~/.auto-pr-reviewer, but just in case)
+.env
+data/
+*.log
+# local build / demo output
+dist/
+node_modules/
+*.tgz
+.DS_Store

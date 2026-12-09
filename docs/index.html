@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Auto PR Reviewer — every MR you review, with an AI review waiting</title>
+<meta name="description" content="A local Kanban board for every GitLab merge request you review, with Jira ticket summaries and automatic Claude Code reviews. Runs on your laptop: npx auto-pr-reviewer.">
+<meta property="og:title" content="Auto PR Reviewer">
+<meta property="og:description" content="Every GitLab MR you review on one local board, with the Jira ticket summarised and a Claude Code review waiting.">
+<meta property="og:image" content="screenshots/1-board.png">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%230C66E4'/><path d='M9 16l5 5 9-10' stroke='white' stroke-width='3.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>">
+<style>
+  :root { --ink: #172b4d; --sub: #44546f; --muted: #626f86; --blue: #0c66e4; --blue-d: #0055cc; --bg: #f7f8f9; --line: #dcdfe4; --night: #0f1826; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 17px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: var(--ink); background: #fff; }
+  a { color: var(--blue); }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+  header.nav { position: sticky; top: 0; background: rgba(255,255,255,.92); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); z-index: 5; }
+  header.nav .wrap { display: flex; align-items: center; gap: 12px; height: 60px; }
+  .logo { width: 30px; height: 30px; border-radius: 7px; background: var(--blue); color: #fff; display: grid; place-items: center; font-weight: 700; }
+  .brand { font-weight: 700; font-size: 18px; }
+  header.nav nav { margin-left: auto; display: flex; gap: 22px; font-size: 15px; }
+  header.nav nav a { color: var(--sub); text-decoration: none; }
+  header.nav nav a:hover { color: var(--ink); }
+  .btn { display: inline-flex; align-items: center; gap: 8px; padding: 11px 20px; border-radius: 8px; font-weight: 600; text-decoration: none; font-size: 16px; }
+  .btn.primary { background: var(--blue); color: #fff; }
+  .btn.primary:hover { background: var(--blue-d); }
+  .btn.ghost { border: 1px solid var(--line); color: var(--ink); background: #fff; }
+  .hero { padding: 72px 0 40px; text-align: center; background: linear-gradient(180deg, #eef4ff 0%, #fff 70%); }
+  .eyebrow { display: inline-block; font-size: 13px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--blue-d); background: #e9f2ff; padding: 4px 12px; border-radius: 99px; }
+  h1 { font-size: clamp(36px, 5vw, 58px); line-height: 1.08; margin: 18px auto 16px; max-width: 900px; letter-spacing: -0.02em; }
+  .lede { font-size: 20px; color: var(--sub); max-width: 760px; margin: 0 auto 28px; }
+  .cmd { display: inline-flex; align-items: center; gap: 14px; background: var(--night); color: #e6edf6; font: 18px/1 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 16px 18px 16px 22px; border-radius: 10px; }
+  .cmd span { color: #7aa7ff; }
+  .cmd button { border: 0; background: #22324a; color: #e6edf6; border-radius: 6px; padding: 8px 12px; font: 600 13px -apple-system, sans-serif; cursor: pointer; }
+  .cta { display: flex; gap: 12px; justify-content: center; margin-top: 18px; flex-wrap: wrap; }
+  .shot { margin: 48px auto 0; max-width: 1080px; border-radius: 12px; overflow: hidden; box-shadow: 0 24px 60px rgba(9,30,66,.18), 0 0 0 1px rgba(9,30,66,.08); }
+  .shot img { display: block; width: 100%; }
+  section { padding: 80px 0; }
+  section.alt { background: var(--bg); }
+  h2 { font-size: 36px; line-height: 1.15; margin: 0 0 12px; letter-spacing: -0.01em; }
+  .sub { color: var(--sub); font-size: 18px; max-width: 720px; margin: 0 0 40px; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 24px; }
+  .card h3 { margin: 10px 0 6px; font-size: 19px; }
+  .card p { margin: 0; color: var(--sub); font-size: 16px; }
+  .icon { width: 40px; height: 40px; border-radius: 10px; background: #e9f2ff; display: grid; place-items: center; font-size: 20px; }
+  .feature { display: grid; grid-template-columns: 1fr 1.5fr; gap: 48px; align-items: center; margin-bottom: 72px; }
+  .feature:last-child { margin-bottom: 0; }
+  .feature.flip { grid-template-columns: 1.5fr 1fr; }
+  .feature.flip .text { order: 2; }
+  .feature .text h3 { font-size: 26px; margin: 0 0 10px; }
+  .feature .text p { color: var(--sub); margin: 0 0 10px; }
+  .feature img { width: 100%; border-radius: 10px; box-shadow: 0 12px 32px rgba(9,30,66,.14), 0 0 0 1px rgba(9,30,66,.08); }
+  .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; counter-reset: s; }
+  .step { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 24px; }
+  .step::before { counter-increment: s; content: counter(s); display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--blue); color: #fff; font-weight: 700; }
+  .step h3 { margin: 12px 0 6px; font-size: 19px; }
+  .step p { margin: 0 0 8px; color: var(--sub); font-size: 16px; }
+  code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  code { background: #091e420f; padding: 1px 6px; border-radius: 4px; font-size: .9em; }
+  pre { background: var(--night); color: #e6edf6; padding: 14px 16px; border-radius: 8px; font-size: 14px; overflow: auto; margin: 8px 0 0; }
+  .local { background: var(--night); color: #e6edf6; }
+  .local h2 { color: #fff; }
+  .local .sub { color: #b6c2d6; }
+  .local .card { background: #16233a; border-color: #22324a; }
+  .local .card h3 { color: #fff; }
+  .local .card p { color: #b6c2d6; }
+  .local .icon { background: #22324a; }
+  footer { padding: 40px 0; color: var(--muted); font-size: 15px; border-top: 1px solid var(--line); }
+  footer .wrap { display: flex; gap: 16px; justify-content: space-between; flex-wrap: wrap; }
+  @media (max-width: 860px) { .grid3, .steps { grid-template-columns: 1fr; } .feature, .feature.flip { grid-template-columns: 1fr; } .feature.flip .text { order: 0; } header.nav nav { display: none; } }
+</style>
+</head>
+<body>
+<header class="nav"><div class="wrap">
+  <div class="logo">✓</div><div class="brand">Auto PR Reviewer</div>
+  <nav><a href="#features">Features</a><a href="#how">How it works</a><a href="#install">Install</a><a href="https://github.com/tripathi789308/auto-pr-reviewer">GitHub</a></nav>
+</div></header>
+
+<div class="hero"><div class="wrap">
+  <span class="eyebrow">Local-first · Claude Code</span>
+  <h1>Every merge request you review, with an AI review already waiting</h1>
+  <p class="lede">One Kanban board for every GitLab MR you’re asked to review. The Jira ticket summarised next to it, and a Claude Code review ready before you open it.</p>
+  <div class="cmd"><span>$</span>&nbsp;npx auto-pr-reviewer <button id="copy" type="button">Copy</button></div>
+  <div class="cta">
+    <a class="btn primary" href="#install">Get started</a>
+    <a class="btn ghost" href="https://github.com/tripathi789308/auto-pr-reviewer">View on GitHub</a>
+  </div>
+  <div class="shot"><img src="screenshots/1-board.png" alt="The Auto PR Reviewer board with To review, AI reviewing, Ready for you and Done lanes"></div>
+</div></div>
+
+<section id="features"><div class="wrap">
+  <h2>Stop juggling GitLab, Jira and your terminal</h2>
+  <p class="sub">Review requests arrive in your inbox, the context lives in Jira, and the AI review lives in another terminal. Auto PR Reviewer puts them on one board.</p>
+  <div class="grid3">
+    <div class="card"><div class="icon">⟳</div><h3>Always in sync</h3><p>Every open MR where you’re a reviewer, synced every 3 minutes, with a desktop notification for each new request.</p></div>
+    <div class="card"><div class="icon">✦</div><h3>Ticket vs. MR, in plain English</h3><p>What the ticket asks for, what the MR does, and whether it covers it, within seconds.</p></div>
+    <div class="card"><div class="icon">🔍</div><h3>AI review in the background</h3><p>Claude Code reviews each MR in your local clone: logic, leakage, standards, security, errors, auditing.</p></div>
+    <div class="card"><div class="icon">📍</div><h3>Findings on the exact line</h3><p>A GitLab-style diff with each finding anchored to <code>file:line</code>, with the quoted code and a suggested fix.</p></div>
+    <div class="card"><div class="icon">💬</div><h3>One click to GitLab</h3><p>Post a finding under your name, or write your own comment on any line, without leaving the board.</p></div>
+    <div class="card"><div class="icon">🧩</div><h3>Your review standards</h3><p>Ships with a review skill; switch to any Claude Code skill in <code>~/.claude/skills</code>.</p></div>
+  </div>
+</div></section>
+
+<section class="alt" id="how"><div class="wrap">
+  <h2>A closer look</h2>
+  <p class="sub">Open a card and you get a Jira-style view of the MR.</p>
+  <div class="feature">
+    <div class="text"><h3>Context before code</h3><p>See what the ticket wants and what the MR does side by side, with a quick check that the MR covers the ticket.</p><p>CI pipeline, Jira priority and status, and the AI verdict sit in the sidebar.</p></div>
+    <img src="screenshots/3-mr-overview.png" alt="MR overview with ticket and MR summaries">
+  </div>
+  <div class="feature flip">
+    <div class="text"><h3>Comment where it matters</h3><p>AI findings and existing GitLab threads appear on the lines they’re about.</p><p><b>Comment this on GitLab</b> posts a finding; <b>Write here on GitLab</b> opens a Markdown editor on that line.</p></div>
+    <img src="screenshots/4-inline-ai-comments.png" alt="AI finding in the diff with the GitLab comment editor">
+  </div>
+  <div class="feature">
+    <div class="text"><h3>A structured review</h3><p>Findings grouped by review step, each with severity, the failure scenario and a fix, so “Looks good” and “Changes requested” are easy to back up.</p></div>
+    <img src="screenshots/6-ai-review-report.png" alt="AI review report grouped by step">
+  </div>
+  <div class="feature flip">
+    <div class="text"><h3>Watch it work</h3><p>See which commands Claude Code is running as it reviews. New commits on the MR start a fresh review automatically.</p></div>
+    <img src="screenshots/7-review-in-progress.png" alt="Review in progress with live progress">
+  </div>
+</div></section>
+
+<section class="local"><div class="wrap">
+  <h2>Runs on your laptop. Nothing to host.</h2>
+  <p class="sub">Every teammate runs their own copy. No shared server, no shared AI account, no tokens in the cloud.</p>
+  <div class="grid3">
+    <div class="card"><div class="icon">🔑</div><h3>Your tokens stay local</h3><p>GitLab and Jira tokens live in <code>~/.auto-pr-reviewer</code>, health-checked before they’re saved.</p></div>
+    <div class="card"><div class="icon">🤖</div><h3>Your Claude account</h3><p>Reviews run with your own Claude Code login, against your own local clones, with read-only tools.</p></div>
+    <div class="card"><div class="icon">🗂️</div><h3>Your data in your browser</h3><p>Board, reviews and history are kept in IndexedDB, with a one-click export.</p></div>
+  </div>
+</div></section>
+
+<section id="install"><div class="wrap">
+  <h2>Up and running in a minute</h2>
+  <p class="sub">You need Node.js 18+, <a href="https://docs.claude.com/en/docs/claude-code">Claude Code</a> logged in, and local clones of the repos you review.</p>
+  <div class="steps">
+    <div class="step"><h3>Run it</h3><p>From the folder with your repo clones:</p><pre>cd ~/projects
+npx auto-pr-reviewer</pre></div>
+    <div class="step"><h3>Set it up</h3><p>The first screen asks for your workspace, a GitLab token (<code>api</code> scope) and optionally Jira. Each one is health-checked.</p></div>
+    <div class="step"><h3>Keep it running</h3><p>On macOS, start it at login:</p><pre>npm i -g auto-pr-reviewer
+auto-pr-reviewer autostart</pre></div>
+  </div>
+  <div class="feature" style="margin-top:56px">
+    <div class="text"><h3>Setup with health checks</h3><p>Token valid, scopes, expiry, can it read your review requests and open an MR, can it read a Jira ticket, is Claude Code signed in. Nothing is saved until it works.</p></div>
+    <img src="screenshots/8-setup-health-checks.png" alt="Setup screen with health checks passing">
+  </div>
+</div></section>
+
+<footer><div class="wrap">
+  <span>Auto PR Reviewer · a local board for GitLab reviews with Claude Code</span>
+  <span><a href="https://github.com/tripathi789308/auto-pr-reviewer">GitHub</a> · <a href="https://www.npmjs.com/package/auto-pr-reviewer">npm</a></span>
+</div></footer>
+
+<script>
+  document.getElementById('copy').addEventListener('click', async (e) => {
+    try { await navigator.clipboard.writeText('npx auto-pr-reviewer'); e.target.textContent = 'Copied'; } catch { e.target.textContent = 'Select & copy'; }
+    setTimeout(() => (e.target.textContent = 'Copy'), 1500);
+  });
+</script>
+</body>
+</html>

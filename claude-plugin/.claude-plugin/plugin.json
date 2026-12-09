@@ -1,0 +1,5 @@
+{
+  "name": "auto-pr-reviewer",
+  "version": "1.0.0",
+  "description": "The code-review skill Auto PR Reviewer uses for every AI review. Loaded with --plugin-dir, so everyone running the app reviews with the same skill version."
+}

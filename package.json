@@ -1,0 +1,48 @@
+{
+  "name": "auto-pr-reviewer",
+  "version": "1.0.0",
+  "description": "A local Kanban board for every GitLab merge request you review, with Jira ticket summaries and automatic Claude Code reviews.",
+  "license": "MIT",
+  "author": "tripathi789308",
+  "bin": {
+    "auto-pr-reviewer": "bin/auto-pr-reviewer.js"
+  },
+  "main": "server.js",
+  "files": [
+    "bin/",
+    "lib/",
+    "public/",
+    "claude-plugin/",
+    "scripts/",
+    "server.js",
+    ".env.example",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node bin/auto-pr-reviewer.js",
+    "autostart": "node bin/auto-pr-reviewer.js autostart",
+    "install-skills": "bash scripts/install-skills.sh"
+  },
+  "keywords": [
+    "gitlab",
+    "merge-request",
+    "code-review",
+    "claude",
+    "claude-code",
+    "jira",
+    "kanban",
+    "ai-review"
+  ],
+  "homepage": "https://tripathi789308.github.io/auto-pr-reviewer/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tripathi789308/auto-pr-reviewer.git"
+  },
+  "bugs": {
+    "url": "https://github.com/tripathi789308/auto-pr-reviewer/issues"
+  }
+}
