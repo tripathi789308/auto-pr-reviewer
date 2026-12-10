@@ -1,6 +1,6 @@
 {
   "name": "auto-pr-reviewer",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "A local Kanban board for every GitLab merge request you review, with Jira ticket summaries and automatic Claude Code reviews.",
   "license": "MIT",
   "author": "tripathi789308",
