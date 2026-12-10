@@ -19,7 +19,68 @@ const Settings = require('./lib/settings');
 const settings = new Settings(cfg); // tokens from the Setup screen override .env
 const auth = new Auth(cfg);
 let claudeStatus = { ok: null };
-const checkClaude = async () => (claudeStatus = { ...(await settings.claudeVersion()), checkedAt: Date.now() });
+const checkClaude = async () => {
+  claudeStatus = { ...claudeStatus, ...(await settings.claudeVersion()), checkedAt: Date.now() };
+  if (claudeStatus.ok) await checkClaudeAuth();
+  return claudeStatus;
+};
+
+// ---- Claude Code sign-in (so an expired login can be fixed from the app)
+const AUTH_ERR = /authenticat|oauth|not logged in|log ?in again|\/login|invalid api key|credential|unauthori[sz]ed/i;
+const { spawn: spawnProc, execFile: execFileProc } = require('child_process');
+
+function checkClaudeAuth() {
+  return new Promise((resolve) => {
+    execFileProc(cfg.review.claudeBin, ['auth', 'status', '--json'], { timeout: 20000 }, (err, stdout) => {
+      try {
+        const j = JSON.parse(stdout);
+        claudeStatus = { ...claudeStatus, signedIn: Boolean(j.loggedIn), account: j.email || j.emailAddress || j.account?.email || null, authMethod: j.authMethod || null, loginExpiresAt: j.loginExpiresAt || null };
+      } catch {
+        // older Claude Code without `auth status`: leave signedIn as it was
+      }
+      resolve(claudeStatus);
+    });
+  });
+}
+
+let login = null; // { proc, url, state: 'waiting'|'done'|'failed', output, startedAt }
+
+function startClaudeLogin() {
+  if (login?.state === 'waiting' && login.proc && !login.proc.killed) return login;
+  const proc = spawnProc(cfg.review.claudeBin, ['auth', 'login'], { env: process.env, stdio: ['pipe', 'pipe', 'pipe'] });
+  login = { proc, url: null, state: 'waiting', output: '', startedAt: Date.now() };
+  const onData = (d) => {
+    login.output = (login.output + d).slice(-4000);
+    const m = login.output.match(/https:\/\/\S+/);
+    if (m && !login.url) login.url = m[0];
+  };
+  proc.stdout.on('data', onData);
+  proc.stderr.on('data', onData);
+  const timer = setTimeout(() => proc.kill('SIGTERM'), 10 * 60_000);
+  proc.on('error', (e) => { login.state = 'failed'; login.output += `\n${e.message}`; });
+  proc.on('close', async () => {
+    clearTimeout(timer);
+    await checkClaudeAuth();
+    login.state = claudeStatus.signedIn ? 'done' : 'failed';
+    if (login.state === 'done') {
+      claudeStatus.testError = null;
+      const n = retryAuthFailures();
+      login.retried = n;
+      if (n && cfg.notify.desktop) notify('Claude Code signed in', `Re-running ${n} review${n === 1 ? '' : 's'} that failed while signed out`);
+    }
+  });
+  return login;
+}
+
+function authFailedKeys() {
+  return Object.entries(S.reviews).filter(([k, r]) => r.status === 'error' && AUTH_ERR.test(r.error || '') && S.mrs[k]?.active).map(([k]) => k);
+}
+function retryAuthFailures() {
+  const keys = authFailedKeys();
+  for (const k of keys) reviewer.enqueue(k, { force: true });
+  for (const [k, s] of Object.entries(S.summaries || {})) if (s.status === 'error' && AUTH_ERR.test(s.error || '')) summarizer.enqueue(k, { force: true });
+  return keys.length;
+}
 const gl = new GitLab(cfg.gitlab, () => auth.gitlabHeaders());
 const jira = new Jira(cfg.jira, () => auth.jiraTarget());
 const store = new Store(cfg.dataFile);
@@ -67,7 +128,13 @@ reviewer.on('finished', (key) => {
     const f = r.result?.findings || [];
     const n = (s) => f.filter((x) => x.severity === s).length;
     notify('AI review ready', mr.title, `${mr.repoName} !${mr.iid} · ${n('Bug')} bugs, ${n('Risk')} risks, ${n('Nit')} nits`);
-  } else if (r.status === 'error') notify('AI review failed', mr.title, `${mr.repoName} !${mr.iid}`);
+  } else if (r.status === 'error') {
+    if (AUTH_ERR.test(r.error || '')) {
+      const wasSignedIn = claudeStatus.signedIn !== false;
+      claudeStatus = { ...claudeStatus, signedIn: false, testError: r.error };
+      if (wasSignedIn) notify('Claude Code is signed out', 'Open Auto PR Reviewer and press “Sign in to Claude”.');
+    } else notify('AI review failed', mr.title, `${mr.repoName} !${mr.iid}`);
+  }
 });
 
 // ---------------------------------------------------------------- sync
@@ -247,7 +314,7 @@ function settingsView() {
 }
 
 async function settingsApi(req, res, what, sub) {
-  if (req.method === 'GET') return send(res, 200, settingsView());
+  if (req.method === 'GET' && !(what === 'claude' && sub === 'login')) return send(res, 200, settingsView());
   const body = await readBody(req);
   try {
     if (what === 'gitlab') {
@@ -279,7 +346,7 @@ async function settingsApi(req, res, what, sub) {
       if (!root || !path.isAbsolute(root)) return send(res, 400, { error: 'Give the full path of the folder with your repo clones, e.g. /Users/you/projects or ~/projects.' });
       if (!fs.existsSync(root) || !fs.statSync(root).isDirectory()) return send(res, 400, { error: `Folder not found: ${root}` });
       const gitlabUrl = String(body.gitlabUrl || 'https://gitlab.com').trim().replace(/\/+$/, '');
-      if (!/^https?:\/\/[^/]+/.test(gitlabUrl)) return send(res, 400, { error: 'GitLab URL should look like https://gitlab.com or https://gitlab.yourcompany.com' });
+      if (!/^https?:\/\/[^/]+/.test(gitlabUrl)) return send(res, 400, { error: 'GitLab URL should look like https://gitlab.com or https://gitlab.streaming-platform.dev' });
       const keys = String(body.jiraProjectKeys || '').toUpperCase().replace(/[^A-Z0-9,]/g, '');
       const urlChanged = gitlabUrl !== cfg.gitlab.url;
       settings.set({ reposRoot: root, gitlabUrl, gitlabGroup: String(body.gitlabGroup || '').trim(), jiraProjectKeys: keys });
@@ -287,6 +354,25 @@ async function settingsApi(req, res, what, sub) {
       if (urlChanged) S.me = null;
       sync();
       return send(res, 200, settingsView());
+    }
+    if (what === 'claude' && sub === 'login') {
+      if (req.method === 'POST' && body.code) {
+        if (login?.state !== 'waiting') return send(res, 400, { error: 'No sign-in is in progress. Press “Sign in to Claude” again.' });
+        login.proc.stdin.write(String(body.code).trim() + '\n');
+        return send(res, 200, { ok: true });
+      }
+      if (req.method === 'POST' && body.cancel) {
+        login?.proc?.kill('SIGTERM');
+        return send(res, 200, { ok: true });
+      }
+      if (req.method === 'POST') {
+        startClaudeLogin();
+        for (let i = 0; i < 30 && login.state === 'waiting' && !login.url; i++) await new Promise((r) => setTimeout(r, 100)); // wait for the sign-in link
+      }
+      return send(res, 200, { state: login?.state || 'idle', url: login?.url || null, retried: login?.retried || 0, account: claudeStatus.account || null, hint: login?.state === 'failed' ? login.output.slice(-400) : null });
+    }
+    if (what === 'claude' && sub === 'retry') {
+      return send(res, 200, { retried: retryAuthFailures() });
     }
     if (what === 'claude' && sub === 'test') {
       await checkClaude();
@@ -542,7 +628,7 @@ async function api(req, res, url) {
       syncIntervalMin: cfg.syncIntervalMin,
       autoReview: cfg.review.auto,
       connections: auth.status(),
-      claude: claudeStatus,
+      claude: { ...claudeStatus, authFailed: claudeStatus.signedIn === false ? authFailedKeys().length : 0 },
     });
   }
   if (parts[1] === 'settings') return settingsApi(req, res, parts[2], parts[3]);

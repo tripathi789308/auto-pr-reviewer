@@ -29,7 +29,7 @@ Diff: `git diff <fixed-point>...<head>`. Commits: `git log <fixed-point>..<head>
 
 ### 2. Read the ticket description
 
-Read the MR description if there is one, and the commit messages. Note what the change claims to do, and the ticket key(s) it names (`PROJ-123`).
+Read the MR description if there is one, and the commit messages. Note what the change claims to do, and the ticket key(s) it names (`STRM-123`).
 
 ### 3. Understand the Jira ticket
 
@@ -45,7 +45,7 @@ This summary is the yardstick for step 4. Pass it to every sub-agent verbatim.
 
 ### 4. Find the standards sources
 
-Search the repo for every file that documents how code should be written (`CLAUDE.md`, `AGENTS.md`, `CODING_STANDARDS.md`, `CONTRIBUTING.md`, `docs/`, `GLOSSARY.md`, `docs/adr/`). If the change spans repos (e.g. backend + frontend), do this per repo.
+Search the repo for every file that documents how code should be written (`CLAUDE.md`, `AGENTS.md`, `CODING_STANDARDS.md`, `CONTRIBUTING.md`, `docs/`, `GLOSSARY.md`, `docs/adr/`). If the change spans repos (e.g. playback-api + web-player), do this per repo.
 
 ### 5. Spawn the review sub-agents in parallel
 
@@ -62,9 +62,9 @@ Spawn three sub-agents in one message, each with a fresh context. Give each: the
 
 **C. Security, error tolerance, auditing** (review steps 6-8)
 
-> **Security**: authentication and authorization on new endpoints/mutations/resolvers (who can call it, is data scoped to the caller's user/administration?), input validation, injection, secrets, PII (IBANs, names, emails, tokens) in logs, metrics, errors or responses, abuse (unauthenticated or unrated endpoints, spamming, enumeration), new dependencies.
+> **Security**: authentication and authorization on new endpoints/mutations/resolvers (who can call it, is data scoped to the caller's account and profile?), input validation, injection, secrets, PII (viewer emails, names, payment details, tokens) in logs, metrics, errors or responses, abuse (unauthenticated or unrated endpoints, spamming, enumeration), new dependencies.
 > **Error tolerance**: what happens when each new external call (API, DB, queue, GraphQL query) fails, times out, or returns empty/null/partial data? Look for unhandled promise rejections, errors thrown into error boundaries or crashing a flow, missing retries or fallbacks where the surrounding code has them, race conditions (double clicks, stale async results, concurrent writes), and loading states.
-> **Auditing**: can someone reconstruct what happened later? New writes, state changes and user-triggered actions should be logged with who (userId/administration), what and when, at the right level, without PII. Check metrics/alerts still count what they claim, and that failures are logged rather than swallowed silently.
+> **Auditing**: can someone reconstruct what happened later? New writes, state changes and user-triggered actions should be logged with who (userId/accountId), what and when, at the right level, without PII. Check metrics/alerts still count what they claim, and that failures are logged rather than swallowed silently.
 
 **Finding format** (paste into every brief):
 

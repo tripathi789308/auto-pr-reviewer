@@ -270,3 +270,11 @@ details summary { cursor: pointer; color: var(--blue); font-size: 13px; margin-t
 .stale-actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
 .stale-actions .btn { text-decoration: none; }
 .stale-banner { margin-bottom: 14px; font-size: 13px; }
+
+/* Claude Code sign-in dialog */
+.login-card { background: #fff; border-radius: 12px; width: min(560px, 100%); padding: 28px 32px; box-shadow: 0 8px 24px #091e4240; align-self: center; margin-top: 10vh; }
+.login-card h2 { margin: 0 0 8px; font-size: 22px; }
+.login-code { display: flex; gap: 8px; margin: 12px 0; }
+.login-code input { flex: 1; height: 34px; border: 1px solid var(--border); border-radius: 4px; padding: 0 10px; font: inherit; }
+.login-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.login-wait { display: flex; gap: 8px; align-items: center; }

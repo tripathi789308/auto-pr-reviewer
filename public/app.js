@@ -239,6 +239,7 @@ function renderTop() {
   if (state.me?.avatar) { $('#meAvatar').src = state.me.avatar; $('#meAvatar').title = state.me.name; }
   const b = $('#banner');
   if (state.lastSyncError) { b.textContent = `Sync failed: ${state.lastSyncError}`; b.classList.remove('hidden'); }
+  else if (state.claude?.ok && state.claude.signedIn === false) { b.innerHTML = `Claude Code is signed out, so AI reviews can’t run${state.claude.authFailed ? ` (${state.claude.authFailed} failed)` : ''}. <a href="#" data-act="claude-login">Sign in to Claude</a>`; b.classList.remove('hidden'); }
   else if (state.claude?.ok === false) { b.innerHTML = `Claude Code wasn’t found, so AI reviews can’t run. <a href="#" data-act="show-connect">Open Setup</a>`; b.classList.remove('hidden'); }
   else if (!state.connections.jira.connected) { b.innerHTML = 'Jira isn’t set up, so ticket details are missing. <a href="#" data-act="show-connect">Add your Jira token</a>'; b.classList.remove('hidden'); b.style.background = '#fff7d6'; b.style.color = '#7f5f01'; }
   else b.classList.add('hidden');
@@ -308,8 +309,8 @@ function setupHtml() {
     <label class="fld"><span>Folder with your repo clones</span><input id="wsRoot" value="${esc(w.reposRoot || '')}" placeholder="/Users/you/projects"></label>
     <div class="fld-row">
       <label class="fld"><span>GitLab URL</span><input id="wsGitlab" value="${esc(w.gitlabUrl || 'https://gitlab.com')}" placeholder="https://gitlab.com"></label>
-      <label class="fld"><span>Only MRs from group (optional)</span><input id="wsGroup" value="${esc(w.gitlabGroup || '')}" placeholder="my-company"></label>
-      <label class="fld"><span>Jira project keys (optional)</span><input id="wsKeys" value="${esc(w.jiraProjectKeys || '')}" placeholder="PROJ,OPS"></label>
+      <label class="fld"><span>Only MRs from group (optional)</span><input id="wsGroup" value="${esc(w.gitlabGroup || '')}" placeholder="streaming-platform"></label>
+      <label class="fld"><span>Jira project keys (optional)</span><input id="wsKeys" value="${esc(w.jiraProjectKeys || '')}" placeholder="STRM,PLAY"></label>
     </div>
     <div class="setup-actions"><button class="btn" data-save="workspace">Save</button><span class="save-msg" id="msg-workspace"></span></div>
     <div class="muted" style="margin-top:8px">The AI review runs inside your local clone of each repo; folders are searched 3 levels deep. Your tokens and review data are kept in <code>${esc(w.dataDir || '~/.auto-pr-reviewer')}</code>.</div>
@@ -340,8 +341,8 @@ function setupHtml() {
     <div class="setup-head"><div class="conn-icon" style="background:#1868db">J</div>
       <div><b>Jira</b> <span class="muted" style="display:inline">· recommended, for ticket summaries</span><div>${statusBadge(j.hasToken && j.email && j.url, j.health, j.source)}</div></div></div>
     <div class="fld-row">
-      <label class="fld"><span>Jira site</span><input id="jiraUrl" value="${esc(j.url || '')}" placeholder="https://yourcompany.atlassian.net"></label>
-      <label class="fld"><span>Your Jira email</span><input id="jiraEmail" type="email" value="${esc(j.email || '')}" placeholder="you@company.com"></label>
+      <label class="fld"><span>Jira site</span><input id="jiraUrl" value="${esc(j.url || '')}" placeholder="https://streaming-platform.atlassian.net"></label>
+      <label class="fld"><span>Your Jira email</span><input id="jiraEmail" type="email" value="${esc(j.email || '')}" placeholder="you@streaming-platform.dev"></label>
     </div>
     <label class="fld"><span>API token</span><input type="password" id="jiraToken" autocomplete="off" placeholder="${j.hasToken ? '•••••••• saved — paste a new one to replace it' : 'ATATT…'}"></label>
     <div class="setup-actions"><button class="btn" data-save="jira">Save &amp; check</button>
@@ -355,7 +356,7 @@ function setupHtml() {
         'Click <b>Create API token</b> (the plain one, not "Create API token with scopes").',
         'Name: <code>Auto PR Reviewer</code>, pick an expiry date, then <b>Create</b>.',
         'Click <b>Copy</b>. Atlassian shows it only once.',
-        'Email = the address you log in to Jira with. Site = the address in your browser when you use Jira, e.g. <code>https://yourcompany.atlassian.net</code>.',
+        'Email = the address you log in to Jira with. Site = the address in your browser when you use Jira, e.g. <code>https://streaming-platform.atlassian.net</code>.',
         'Fill in all three above and press <b>Save &amp; check</b>.',
       ])}</details>
   </div>
@@ -363,10 +364,10 @@ function setupHtml() {
   <div class="setup-sec">
     <div class="setup-head"><div class="conn-icon" style="background:#d97757">AI</div>
       <div><b>Claude Code</b> <span class="muted" style="display:inline">· runs the AI reviews on your own Claude account</span>
-      <div>${c.ok ? `<span class="lozenge ${c.signedIn === false ? 'red' : c.signedIn ? 'green' : 'blue'}">${c.signedIn === false ? 'Not signed in' : c.signedIn ? 'Working' : 'Installed'}</span> <span class="muted" style="display:inline">${esc(c.version || '')}</span>`
+      <div>${c.ok ? `<span class="lozenge ${c.signedIn === false ? 'red' : c.signedIn ? 'green' : 'blue'}">${c.signedIn === false ? 'Not signed in' : c.signedIn ? 'Working' : 'Installed'}</span> <span class="muted" style="display:inline">${esc(c.version || '')}${c.account ? ' · ' + esc(c.account) : ''}</span>`
           : c.ok === false ? '<span class="lozenge red">Not found</span>' : '<span class="lozenge">Checking…</span>'}</div></div></div>
     <label class="fld"><span>Command or full path</span><input id="claudeBin" value="${esc(c.bin || 'claude')}" placeholder="claude"></label>
-    <div class="setup-actions"><button class="btn subtle" data-save="claude">Save path</button><button class="btn" data-claude-test>Check sign-in</button>
+    <div class="setup-actions"><button class="btn subtle" data-save="claude">Save path</button><button class="btn" data-claude-test>Check sign-in</button><button class="btn subtle" data-act="claude-login">Sign in again</button>
       <span class="save-msg" id="msg-claude"></span></div>
     ${c.ok === false ? `<div class="conn-setup">${esc(c.error || '')}</div>` : ''}
     ${c.testError ? `<div class="conn-setup">${esc(c.testError)}</div>` : ''}
@@ -420,6 +421,49 @@ function updateSetupFoot() {
   const ok = state?.connections?.gitlab?.connected;
   $('#connDone').disabled = !ok;
   $('#connHint').textContent = ok ? '' : 'Add a working GitLab token to continue.';
+}
+
+// ------------------------------------------------------------------ Claude Code sign-in
+let loginPoll = null;
+
+function loginHtml(st) {
+  if (st.state === 'done') {
+    return `<h2>✓ Claude Code is signed in</h2>
+      <p>${st.account ? `Signed in as <b>${esc(st.account)}</b>. ` : ''}${st.retried ? `Re-running ${st.retried} review${st.retried === 1 ? '' : 's'} that failed while you were signed out.` : 'AI reviews can run again.'}</p>
+      <div class="login-actions"><button class="btn" data-login-close>Done</button></div>`;
+  }
+  return `<h2>Sign in to Claude Code</h2>
+    <p class="muted-lg">AI reviews run with your Claude Code login, and it has expired. Sign in again with your Claude account.</p>
+    <ol class="steps">
+      <li>A Claude sign-in page ${st.url ? 'has opened in your browser' : 'is opening in your browser'}. ${st.url ? `If it didn’t, <a href="${esc(st.url)}" target="_blank" rel="noopener">open it here ↗</a>.` : '<span class="spinner"></span>'}</li>
+      <li>Sign in and press <b>Authorize</b>.</li>
+      <li>This window updates by itself. If the page shows a <b>code</b> instead, paste it here:</li>
+    </ol>
+    <div class="login-code"><input id="loginCode" placeholder="Paste the code from the Claude page" autocomplete="off"><button class="btn" data-login-code>Submit code</button></div>
+    ${st.state === 'failed' ? `<div class="conn-setup">Sign-in didn’t finish. ${esc(st.hint || '')} <a href="#" data-act="claude-login">Try again</a></div>` : '<div class="muted login-wait"><span class="spinner"></span> Waiting for you to sign in…</div>'}
+    <div class="login-actions"><button class="btn subtle" data-login-cancel>Cancel</button></div>`;
+}
+
+async function openClaudeLogin() {
+  $('#claudeLogin').classList.remove('hidden');
+  $('#claudeLoginCard').innerHTML = '<div style="padding:30px;text-align:center"><span class="spinner"></span></div>';
+  let st = await api('/api/settings/claude/login', { method: 'POST', body: '{}' });
+  $('#claudeLoginCard').innerHTML = loginHtml(st);
+  clearInterval(loginPoll);
+  loginPoll = setInterval(async () => {
+    const s = await api('/api/settings/claude/login').catch(() => null);
+    if (!s) return;
+    const changed = s.state !== st.state || s.url !== st.url;
+    st = s;
+    if (changed && !document.activeElement?.matches?.('#loginCode')) $('#claudeLoginCard').innerHTML = loginHtml(st);
+    if (st.state === 'done') { $('#claudeLoginCard').innerHTML = loginHtml(st); clearInterval(loginPoll); refresh(); if (openKey) loadDetail(); }
+    if (st.state === 'failed') clearInterval(loginPoll);
+  }, 2000);
+}
+
+function closeClaudeLogin() {
+  clearInterval(loginPoll);
+  $('#claudeLogin').classList.add('hidden');
 }
 
 function renderConnect() {
@@ -693,7 +737,11 @@ function aiStatusBlock() {
       ${local.previous && !local.current ? '<div class="muted" style="margin-top:6px">New commits were pushed; showing the previous review below until this one finishes.</div>' : ''}</div>`;
   }
   if (r?.status === 'done' && !reviewRec()) return `<div class="callout orange"><div class="label">Review result not in this browser</div>The AI review finished, but its result was saved in a different browser (or this browser's data was cleared). <a href="#" data-act="rerun">Re-run it</a> to see it here.</div>`;
-  if (r?.status === 'error') return `<div class="callout red"><div class="label">AI review failed</div><div class="mono" style="white-space:pre-wrap">${esc(r.error)}</div></div>`;
+  if (r?.status === 'error') {
+    const auth = /authenticat|oauth|not logged in|\/login|invalid api key|credential/i.test(r.error || '');
+    return `<div class="callout red"><div class="label">AI review failed</div><div class="mono" style="white-space:pre-wrap">${esc(r.error)}</div>
+      ${auth ? '<div style="margin-top:10px"><button class="btn" data-act="claude-login">Sign in to Claude</button> <span class="muted">then the review re-runs by itself</span></div>' : ''}</div>`;
+  }
   return '';
 }
 
@@ -1132,6 +1180,15 @@ document.addEventListener('click', async (e) => {
     } catch (err) { m.className = 'save-msg bad'; m.textContent = '✕ ' + err.message; }
     return;
   }
+  if (e.target.closest('[data-login-close]')) return closeClaudeLogin();
+  if (e.target.closest('[data-login-cancel]')) { await api('/api/settings/claude/login', { method: 'POST', body: JSON.stringify({ cancel: true }) }).catch(() => {}); return closeClaudeLogin(); }
+  if (e.target.closest('[data-login-code]')) {
+    const code = $('#loginCode').value.trim();
+    if (!code) return $('#loginCode').focus();
+    await api('/api/settings/claude/login', { method: 'POST', body: JSON.stringify({ code }) }).catch((err) => toast('Couldn’t send the code', err.message));
+    $('#loginCode').value = '';
+    return;
+  }
   const sv = e.target.closest('[data-save]');
   if (sv) return saveSetup(sv.dataset.save, sv);
   const rm = e.target.closest('[data-remove]');
@@ -1174,6 +1231,7 @@ document.addEventListener('click', async (e) => {
     const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `auto-pr-reviewer-${new Date().toISOString().slice(0, 10)}.json` });
     return a.click();
   }
+  if (act === 'claude-login') return openClaudeLogin();
   if (act === 'show-connect') { showConnect = true; setupOpen = false; return renderConnect(); }
   if (act === 'expand-all') return document.querySelectorAll('.file.collapsed').forEach((f) => f.classList.remove('collapsed'));
   const key = openKey;
